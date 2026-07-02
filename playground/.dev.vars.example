@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development.
+# Turnstile test secret (always passes): 1x0000000000000000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+COMMENTS_ADMIN_TOKEN=dev-admin-token

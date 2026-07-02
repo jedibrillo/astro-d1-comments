@@ -1,0 +1,248 @@
+---
+import config from 'virtual:astro-d1-comments/config';
+
+export const prerender = false;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Comments admin</title>
+  </head>
+  <body data-admin-api={config.adminApiRoute}>
+    <main>
+      <h1>Comments admin</h1>
+
+      <form id="token-form">
+        <label for="token">Admin token</label>
+        <input id="token" type="password" autocomplete="off" placeholder="COMMENTS_ADMIN_TOKEN" />
+        <button type="submit">Use token</button>
+      </form>
+
+      <nav id="filters" hidden>
+        <button data-status="pending" class="active">Pending</button>
+        <button data-status="approved">Approved</button>
+        <button data-status="spam">Spam</button>
+        <button data-status="all">All</button>
+      </nav>
+
+      <p id="message" role="status"></p>
+      <ol id="list"></ol>
+    </main>
+
+    <script is:inline>
+      const adminApi = document.body.dataset.adminApi;
+      const tokenForm = document.getElementById('token-form');
+      const tokenInput = document.getElementById('token');
+      const filters = document.getElementById('filters');
+      const message = document.getElementById('message');
+      const list = document.getElementById('list');
+      let currentStatus = 'pending';
+
+      function token() {
+        return sessionStorage.getItem('adc-admin-token') || '';
+      }
+
+      function authHeaders() {
+        return { Authorization: 'Bearer ' + token() };
+      }
+
+      function say(text) {
+        message.textContent = text;
+      }
+
+      tokenForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        sessionStorage.setItem('adc-admin-token', tokenInput.value.trim());
+        tokenInput.value = '';
+        refresh();
+      });
+
+      filters.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-status]');
+        if (!button) return;
+        currentStatus = button.dataset.status;
+        for (const b of filters.querySelectorAll('button')) b.classList.toggle('active', b === button);
+        refresh();
+      });
+
+      async function refresh() {
+        if (!token()) {
+          filters.hidden = true;
+          say('Paste the admin token to load comments.');
+          return;
+        }
+        say('Loading…');
+        const res = await fetch(adminApi + '?status=' + currentStatus, { headers: authHeaders() }).catch(() => null);
+        if (!res) return say('Network error.');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          filters.hidden = true;
+          list.replaceChildren();
+          return say(data.error || 'Request failed (' + res.status + ').');
+        }
+        filters.hidden = false;
+        say(data.comments.length ? '' : 'Nothing with status "' + currentStatus + '".');
+        list.replaceChildren(...data.comments.map(renderRow));
+      }
+
+      function renderRow(comment) {
+        const li = document.createElement('li');
+        li.className = 'row status-' + comment.status;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const idSpan = document.createElement('span');
+        idSpan.className = 'id';
+        idSpan.textContent = '#' + comment.id;
+        const slugSpan = document.createElement('span');
+        slugSpan.className = 'slug';
+        slugSpan.textContent = comment.slug;
+        const dateSpan = document.createElement('span');
+        dateSpan.textContent = comment.created_at + ' UTC';
+        const statusSpan = document.createElement('span');
+        statusSpan.className = 'status';
+        statusSpan.textContent = comment.status;
+        meta.append(idSpan, slugSpan, dateSpan, statusSpan);
+
+        const author = document.createElement('div');
+        author.className = 'author';
+        author.textContent = comment.author + (comment.website ? ' — ' + comment.website : '');
+
+        const body = document.createElement('p');
+        body.className = 'body';
+        body.textContent = comment.body;
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        if (comment.status !== 'approved') actions.append(actionButton('Approve', () => moderate(comment.id, 'approved')));
+        if (comment.status !== 'spam') actions.append(actionButton('Spam', () => moderate(comment.id, 'spam')));
+        if (comment.status !== 'pending') actions.append(actionButton('Unpublish', () => moderate(comment.id, 'pending')));
+        actions.append(
+          actionButton('Delete', () => {
+            if (confirm('Permanently delete comment #' + comment.id + '?')) remove(comment.id);
+          }),
+        );
+
+        li.append(meta, author, body, actions);
+        return li;
+      }
+
+      function actionButton(label, onClick) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.addEventListener('click', onClick);
+        return button;
+      }
+
+      async function moderate(id, status) {
+        const res = await fetch(adminApi, {
+          method: 'PATCH',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, status }),
+        }).catch(() => null);
+        if (!res || !res.ok) return say('Update failed.');
+        refresh();
+      }
+
+      async function remove(id) {
+        const res = await fetch(adminApi, {
+          method: 'DELETE',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        }).catch(() => null);
+        if (!res || !res.ok) return say('Delete failed.');
+        refresh();
+      }
+
+      refresh();
+    </script>
+
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        margin: 0;
+        padding: 2rem 1rem 4rem;
+      }
+      main {
+        max-width: 46rem;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.25rem;
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+      }
+      #token-form {
+        display: flex;
+        gap: 0.5rem;
+        margin: 1.5rem 0;
+      }
+      #token {
+        flex: 1;
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 0.4rem 0.7rem;
+      }
+      #filters {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 1.5rem;
+      }
+      #filters .active {
+        font-weight: 700;
+        text-decoration: underline;
+      }
+      #list {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        gap: 1.5rem;
+      }
+      .row {
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: 6px;
+        padding: 1rem;
+      }
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        font-size: 0.8rem;
+        opacity: 0.75;
+        margin-bottom: 0.5rem;
+      }
+      .status {
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+      .status-pending .status {
+        font-weight: 700;
+      }
+      .author {
+        font-weight: 700;
+        margin-bottom: 0.25rem;
+      }
+      .body {
+        white-space: pre-line;
+        overflow-wrap: break-word;
+        margin: 0 0 0.75rem;
+      }
+      .actions {
+        display: flex;
+        gap: 0.5rem;
+      }
+      #message:empty {
+        display: none;
+      }
+    </style>
+  </body>
+</html>

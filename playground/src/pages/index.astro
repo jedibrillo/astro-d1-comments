@@ -1,0 +1,31 @@
+---
+import Comments from 'astro-d1-comments/Comments.astro';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>astro-d1-comments playground</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 3rem 1rem;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>A post worth arguing with</h1>
+    <p>
+      This is the playground post. Comments below are stored in a local D1
+      database and moderated at <a href="/comments-admin">/comments-admin</a>
+      (token: <code>dev-admin-token</code>).
+    </p>
+    <hr />
+    <Comments />
+  </body>
+</html>

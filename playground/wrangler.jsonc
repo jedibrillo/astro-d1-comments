@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "adc-playground",
+  "compatibility_date": "2025-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./dist/_worker.js/index.js",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  // Local-only playground: the database_id is a placeholder; miniflare
+  // (via platformProxy / wrangler dev) only needs the binding + name.
+  "d1_databases": [
+    {
+      "binding": "COMMENTS",
+      "database_name": "adc-playground",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

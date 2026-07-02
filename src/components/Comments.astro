@@ -1,0 +1,287 @@
+---
+import config from 'virtual:astro-d1-comments/config';
+
+interface Props {
+  /** Page identifier comments are attached to. Defaults to the current pathname. */
+  slug?: string;
+  /** Heading text, or false to render none. */
+  heading?: string | false;
+}
+
+const { slug = Astro.url.pathname, heading = 'Comments' } = Astro.props;
+---
+
+<section
+  class="adc"
+  data-adc-root
+  data-api={config.apiRoute}
+  data-slug={slug}
+>
+  {heading !== false && <h2 class="adc-heading">{heading}</h2>}
+
+  <ol class="adc-list" data-adc-list></ol>
+  <p class="adc-empty" data-adc-empty hidden>No comments yet. Start the conversation.</p>
+
+  <form class="adc-form" data-adc-form>
+    <div class="adc-fields">
+      <label class="adc-label">
+        <span>Name</span>
+        <input name="author" required maxlength={config.maxAuthorLength} autocomplete="name" />
+      </label>
+      <label class="adc-label">
+        <span>Website <em>(optional)</em></span>
+        <input name="website" maxlength="200" autocomplete="url" placeholder="https://" />
+      </label>
+    </div>
+    <label class="adc-label">
+      <span>Comment</span>
+      <textarea name="body" required rows="5" maxlength={config.maxBodyLength}></textarea>
+    </label>
+
+    <!-- Honeypot: hidden from people, tempting to bots. -->
+    <div class="adc-hp" aria-hidden="true">
+      <label>Phone<input name="phone" tabindex="-1" autocomplete="off" /></label>
+    </div>
+
+    {config.siteKey && <div class="cf-turnstile" data-sitekey={config.siteKey}></div>}
+
+    <button class="adc-submit" type="submit">Post comment</button>
+    <p class="adc-msg" data-adc-msg role="status"></p>
+  </form>
+</section>
+
+{
+  config.siteKey && (
+    <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+  )
+}
+
+<script>
+  type CommentItem = {
+    id: number;
+    author: string;
+    website: string | null;
+    body: string;
+    created_at: string;
+  };
+
+  function formatDate(sqlite: string): string {
+    // D1's datetime('now') is UTC in "YYYY-MM-DD HH:MM:SS" form.
+    const date = new Date(sqlite.replace(' ', 'T') + 'Z');
+    if (Number.isNaN(date.valueOf())) return sqlite;
+    return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  function renderComment(item: CommentItem): HTMLLIElement {
+    const li = document.createElement('li');
+    li.className = 'adc-comment';
+
+    const meta = document.createElement('div');
+    meta.className = 'adc-comment-meta';
+    if (item.website) {
+      const a = document.createElement('a');
+      a.href = item.website;
+      a.rel = 'nofollow ugc noopener';
+      a.textContent = item.author;
+      meta.append(a);
+    } else {
+      const strong = document.createElement('strong');
+      strong.textContent = item.author;
+      meta.append(strong);
+    }
+    const time = document.createElement('time');
+    time.textContent = formatDate(item.created_at);
+    meta.append(time);
+
+    const body = document.createElement('p');
+    body.className = 'adc-comment-body';
+    body.textContent = item.body;
+
+    li.append(meta, body);
+    return li;
+  }
+
+  async function loadComments(root: HTMLElement): Promise<void> {
+    const api = root.dataset.api ?? '/api/comments';
+    const slug = root.dataset.slug ?? location.pathname;
+    const list = root.querySelector<HTMLOListElement>('[data-adc-list]')!;
+    const empty = root.querySelector<HTMLElement>('[data-adc-empty]')!;
+
+    try {
+      const res = await fetch(`${api}?slug=${encodeURIComponent(slug)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { comments: CommentItem[] };
+      list.replaceChildren(...data.comments.map(renderComment));
+      empty.hidden = data.comments.length > 0;
+    } catch {
+      // Leave the list empty rather than surfacing a load error to readers.
+    }
+  }
+
+  function wireForm(root: HTMLElement): void {
+    const api = root.dataset.api ?? '/api/comments';
+    const slug = root.dataset.slug ?? location.pathname;
+    const form = root.querySelector<HTMLFormElement>('[data-adc-form]')!;
+    const msg = root.querySelector<HTMLElement>('[data-adc-msg]')!;
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      msg.textContent = '';
+      button.disabled = true;
+
+      const payload = new FormData(form);
+      payload.set('slug', slug);
+
+      try {
+        const res = await fetch(api, { method: 'POST', body: payload });
+        const data = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
+        if (!res.ok) {
+          msg.textContent = data.error ?? 'Something went wrong. Please try again.';
+          return;
+        }
+        form.reset();
+        const turnstile = (window as { turnstile?: { reset: () => void } }).turnstile;
+        turnstile?.reset();
+        if (data.status === 'approved') {
+          msg.textContent = 'Comment posted.';
+          await loadComments(root);
+        } else {
+          msg.textContent = 'Thanks — your comment is in, pending a quick review.';
+        }
+      } catch {
+        msg.textContent = 'Network error. Please try again.';
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-adc-root]')) {
+    loadComments(root);
+    wireForm(root);
+  }
+</script>
+
+<!-- Global (but .adc-namespaced) styles: comment list items are created
+     client-side, so Astro's scoped-style attributes would never match them. -->
+<style is:global>
+  /* Theme via custom properties; everything inherits the page's font by default. */
+  .adc {
+    --adc-border: color-mix(in srgb, currentColor 20%, transparent);
+    --adc-muted: color-mix(in srgb, currentColor 60%, transparent);
+    --adc-accent: currentColor;
+    max-width: 100%;
+  }
+
+  .adc-heading {
+    margin: 0 0 1rem;
+  }
+
+  .adc-list {
+    list-style: none;
+    margin: 0 0 2rem;
+    padding: 0;
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .adc-comment {
+    border-top: 1px solid var(--adc-border);
+    padding-top: 1rem;
+  }
+
+  .adc-comment-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .adc-comment-meta time {
+    color: var(--adc-muted);
+    font-size: 0.85em;
+  }
+
+  .adc-comment-body {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: break-word;
+  }
+
+  .adc-empty {
+    color: var(--adc-muted);
+    margin: 0 0 2rem;
+  }
+
+  .adc-form {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .adc-fields {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+
+  .adc-label {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .adc-label em {
+    color: var(--adc-muted);
+    font-style: normal;
+    font-size: 0.85em;
+  }
+
+  .adc-form input,
+  .adc-form textarea {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--adc-border);
+    border-radius: 4px;
+    padding: 0.5rem 0.65rem;
+  }
+
+  .adc-form input:focus-visible,
+  .adc-form textarea:focus-visible {
+    outline: 2px solid var(--adc-accent);
+    outline-offset: 1px;
+  }
+
+  .adc-hp {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .adc-submit {
+    justify-self: start;
+    font: inherit;
+    padding: 0.5rem 1.25rem;
+    border: 1px solid var(--adc-accent);
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .adc-submit:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .adc-msg {
+    margin: 0;
+    color: var(--adc-muted);
+  }
+
+  .adc-msg:empty {
+    display: none;
+  }
+</style>

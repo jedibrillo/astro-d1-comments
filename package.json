@@ -1,0 +1,52 @@
+{
+  "name": "astro-d1-comments",
+  "version": "0.1.0",
+  "description": "Self-hosted comments for Astro sites on Cloudflare Workers: D1 storage, Turnstile spam protection, pending-by-default moderation with a built-in admin page and CLI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Chris Woodson",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jedibrillo/astro-d1-comments.git"
+  },
+  "homepage": "https://github.com/jedibrillo/astro-d1-comments#readme",
+  "bugs": "https://github.com/jedibrillo/astro-d1-comments/issues",
+  "keywords": [
+    "astro-integration",
+    "astro-component",
+    "withastro",
+    "comments",
+    "cloudflare",
+    "cloudflare-workers",
+    "d1",
+    "turnstile"
+  ],
+  "exports": {
+    ".": "./dist/integration.js",
+    "./Comments.astro": "./src/components/Comments.astro",
+    "./AdminPage.astro": "./src/pages/AdminPage.astro",
+    "./routes/*": "./dist/routes/*",
+    "./schema.sql": "./schema.sql"
+  },
+  "bin": {
+    "astro-d1-comments": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src/components",
+    "src/pages",
+    "schema.sql"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build"
+  },
+  "peerDependencies": {
+    "astro": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "astro": "^5.0.0",
+    "typescript": "^5.5.0"
+  }
+}
